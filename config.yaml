@@ -1,0 +1,85 @@
+camera:
+  device: 0            # index on laptop; on Pi /dev/video0 is index 0
+  width: 320
+  height: 240
+  manual_exposure: true   # lock exposure so flames don't blow out to white
+  auto_exposure: 0.25     # DSHOW: 0.25 = manual, 0.75 = auto
+  exposure: -6            # DSHOW uses log2 seconds: -6 ~ 1/64 s. Lower = darker
+
+hsv:
+  h_min: 0
+  h_max: 30
+  s_min: 120
+  s_max: 255
+  v_min: 200
+  v_max: 255
+
+filter:
+  blur_kernel: 5       # odd number
+  open_kernel: 3
+
+blob:
+  min_blob_area: 150       # px; smaller blobs are ignored
+  flicker_full: 0.3        # s_flicker = min(1, blob_flicker_ratio / this)
+  core_v_min: 240          # white-hot core: V >= this ...
+  core_s_max: 80           # ... and S <= this
+  core_frac: 0.1           # s_core = min(1, core_pixels / (this * blob_pixels))
+  persist_frames: 8        # K: s_persist = min(1, streak / K)
+  iou_match: 0.1           # boxes match across frames above this IoU ...
+  center_match_px: 50      # ... or if their centers are within this many px
+  core_pad: 0.2            # core pixels counted in the bounding box padded by this fraction
+  weights: {flicker: 0.4, core: 0.3, persist: 0.3}
+  alarm_threshold: 0.7     # confidence >= this -> red box + alarm
+
+gpio:
+  led_pin: 17      # BCM
+  buzzer_pin: 27   # BCM
+
+yolo:
+  hf_repo: rabahdev/fire-smoke-yolov8n   # classes: 0=smoke, 1=fire
+  hf_file: best.pt
+  weights: models/best.pt                # downloaded here if missing
+  imgsz: 320
+  conf: 0.35
+  persist_frames: 8        # K: a fire box must persist this many frames to alarm
+  center_match_px: 50      # fire boxes match across frames if centers are this close
+
+# ---------------------------------------------------------------- thermal fusion
+thermal:
+  sensor: amg8833
+  i2c_bus: 1               # /dev/i2c-1 on a Pi
+  address: 0x69            # AMG8833: 0x69 default, 0x68 if AD_SELECT is tied to GND
+  hz: 10                   # poll rate of the background thread (sensor max is 10 fps)
+  stale_s: 0.5             # frames older than this are ignored (treated as no thermal data)
+  rotate: 0                # 0/90/180/270 deg clockwise, applied before the flips,
+  flip_h: false            #   so thermal row 0 / col 0 is the camera's top / left
+  flip_v: false
+  fake:                    # --fake-thermal: synthetic hot spot for laptop testing
+    ambient: 22.0
+    noise: 0.3
+    spot_sigma: 0.8        # cells
+    period_s: 24           # auto mode: spot orbits, peak dT ramps 0 -> peak_dT -> 0
+    peak_dT: 75
+
+# camera px (camera.width x height) -> thermal cell:
+#   col = scale_x * x + offset_x,  row = scale_y * y + offset_y
+# Defaults assume both sensors see the same field of view. Run calibrate.py to fit.
+calibration:
+  scale_x: 0.025
+  offset_x: 0.0
+  scale_y: 0.0333333
+  offset_y: 0.0
+
+fusion:
+  dT_min: 10               # s_T = clip((dT - dT_min) / (dT_max - dT_min), 0, 1)
+  dT_max: 40
+  confirm_c: 0.5           # fused c = sqrt(c_v * s_T) must be >= this ...
+  confirm_frames: 8        # ... for K consecutive camera frames in the same region
+  override_dT: 60          # any thermal cell this far above the frame median -> CONFIRMED
+  override_frames: 1       # ... for this many consecutive thermal frames (1 = immediately)
+  suspect_cv: 0.5          # camera "high": a fire box with c_v >= this
+  suspect_sT: 0.5          # thermal "high": hottest cell s_T >= this (dT >= 25 C)
+  iou_match: 0.1           # region matching across frames: IoU above this ...
+  center_match_px: 50      # ... or centers within this many px
+  log_file: logs/fusion_events.log
+  overlay_alpha: 0.4       # --show heatmap opacity

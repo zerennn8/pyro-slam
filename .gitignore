@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+logs/
+# camera snapshots (contain people); not needed by the code
+*.jpg
+*.png
